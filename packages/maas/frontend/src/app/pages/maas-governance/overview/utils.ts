@@ -95,16 +95,12 @@ export const overviewColumns: SortableData<ModelOverviewItem>[] = [
     sortable: (a, b) => (a.modelDetails.phase ?? '').localeCompare(b.modelDetails.phase ?? ''),
   },
   {
-    label: 'Subscriptions',
-    field: 'subscriptions',
-    width: 15,
-    sortable: (a, b) => a.subscriptions.length - b.subscriptions.length,
-  },
-  {
-    label: 'Authorization policies',
-    field: 'authPolicies',
-    width: 15,
-    sortable: (a, b) => a.authPolicies.length - b.authPolicies.length,
+    label: 'Access details',
+    field: 'accessDetails',
+    width: 20,
+    sortable: (a, b) =>
+      a.subscriptions.length - b.subscriptions.length ||
+      a.authPolicies.length - b.authPolicies.length,
   },
   {
     label: '',

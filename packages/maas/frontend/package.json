@@ -98,6 +98,7 @@
     "@odh-dashboard/analytics": "workspace:*",
     "@patternfly/patternfly": "~6.6.1",
     "@patternfly/react-code-editor": "~6.6.1",
+    "@patternfly/react-component-groups": "~6.7.0",
     "@patternfly/react-core": "~6.6.1",
     "@patternfly/react-icons": "~6.6.1",
     "@patternfly/react-styles": "~6.6.1",

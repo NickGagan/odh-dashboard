@@ -15,9 +15,15 @@ type OverviewTableProps = {
   data: ModelOverviewItem[];
   toolbarContent: React.ReactNode;
   onClearFilters: () => void;
+  onManageAccess: (row: ModelOverviewItem) => void;
 };
 
-const OverviewTable: React.FC<OverviewTableProps> = ({ data, toolbarContent, onClearFilters }) => {
+const OverviewTable: React.FC<OverviewTableProps> = ({
+  data,
+  toolbarContent,
+  onClearFilters,
+  onManageAccess,
+}) => {
   const [expandedModels, setExpandedModels] = React.useState<Set<string>>(new Set());
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(10);
@@ -109,6 +115,7 @@ const OverviewTable: React.FC<OverviewTableProps> = ({ data, toolbarContent, onC
               rowIndex={rowIndex}
               isExpanded={expandedModels.has(rowKey(row))}
               onToggleExpand={() => toggleModel(row)}
+              onManageAccess={() => onManageAccess(row)}
             />
           ))
         )}

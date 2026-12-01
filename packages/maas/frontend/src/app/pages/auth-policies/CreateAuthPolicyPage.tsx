@@ -6,6 +6,7 @@ import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
 import {
   getBackUrl,
   getBreadcrumbLabelFromState,
+  getPreSelectedGroupFromState,
   getPreSelectedModelFromState,
 } from '~/app/utilities/maasGovernanceNavigation';
 import PolicyForm from './policyForm/PolicyForm';
@@ -24,6 +25,7 @@ const CreateAuthPolicyPage: React.FC = () => {
   const returnTo = backUrl;
   const breadcrumbLabel = getBreadcrumbLabelFromState(state) ?? 'Authorization policies';
   const preSelectedModel = getPreSelectedModelFromState(state);
+  const preSelectedGroup = getPreSelectedGroupFromState(state);
 
   return (
     <ApplicationsPage
@@ -52,6 +54,7 @@ const CreateAuthPolicyPage: React.FC = () => {
         policies={policies}
         returnTo={returnTo}
         preSelectedModel={preSelectedModel}
+        preSelectedGroup={preSelectedGroup}
       />
     </ApplicationsPage>
   );

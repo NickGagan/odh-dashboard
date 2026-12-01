@@ -2,7 +2,6 @@ import * as React from 'react';
 import { Button, Flex, FlexItem, Popover } from '@patternfly/react-core';
 import { ExclamationTriangleIcon } from '@patternfly/react-icons';
 import { ActionsColumn, ExpandableRowContent, Tbody, Tr, Td } from '@patternfly/react-table';
-import { useNavigate } from 'react-router-dom';
 import TableRowTitleDescription from '@odh-dashboard/internal/components/table/TableRowTitleDescription';
 import { fireMiscTrackingEvent } from '@odh-dashboard/internal/concepts/analyticsTracking/segmentIOUtils';
 import { ModelOverviewItem } from '~/app/types/subscriptions';
@@ -23,6 +22,7 @@ type OverviewTableRowProps = {
   rowIndex: number;
   isExpanded: boolean;
   onToggleExpand: () => void;
+  onManageAccess: () => void;
 };
 
 const RETURN_TO = `${URL_PREFIX}/maas-governance/overview`;
@@ -91,115 +91,97 @@ const OverviewTableRow: React.FC<OverviewTableRowProps> = ({
   rowIndex,
   isExpanded,
   onToggleExpand,
-}) => {
-  const navigate = useNavigate();
-
-  return (
-    <Tbody isExpanded={isExpanded} data-testid={`overview-model-row-${row.id}-${row.namespace}`}>
-      <Tr style={isExpanded ? { borderBottom: 'none' } : undefined}>
-        <Td
-          data-testid="expand-model"
-          expand={{
-            rowIndex,
-            isExpanded,
-            onToggle: onToggleExpand,
+  onManageAccess,
+}) => (
+  <Tbody isExpanded={isExpanded} data-testid={`overview-model-row-${row.id}-${row.namespace}`}>
+    <Tr style={isExpanded ? { borderBottom: 'none' } : undefined}>
+      <Td
+        data-testid="expand-model"
+        expand={{
+          rowIndex,
+          isExpanded,
+          onToggle: onToggleExpand,
+        }}
+      />
+      <Td dataLabel={overviewColumns[1].label}>
+        <TableRowTitleDescription
+          title={
+            <Button
+              variant="link"
+              isInline
+              onClick={onManageAccess}
+              data-testid={`manage-model-access-${row.id}-${row.namespace}`}
+            >
+              {row.modelDetails.displayName ?? row.id}
+            </Button>
+          }
+          subtitle={row.id}
+          description={row.modelDetails.description}
+          truncateDescriptionLines={2}
+        />
+      </Td>
+      <Td dataLabel={overviewColumns[2].label}>{row.namespace}</Td>
+      <Td dataLabel={overviewColumns[3].label}>
+        <PhaseLabel
+          phase={row.modelDetails.phase}
+          statusMessage={row.modelDetails.statusMessage}
+          status={row.modelDetails.status}
+          conditionType={row.modelDetails.conditionType}
+          lastTransitionTime={row.modelDetails.lastTransitionTime}
+          reason={row.modelDetails.reason}
+          resourceType={PhaseResourceType.MODEL}
+          resourceName={row.modelDetails.displayName ?? row.id}
+          onClick={() => {
+            fireMiscTrackingEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
+              popoverType: EventTrackingPopoverType.STATUS,
+              status: convertStringToPopoverViewedStatus(row.modelDetails.phase),
+              location: PhaseLabelLocation.OVERVIEW,
+            } satisfies MaaSGovernanceStatusPopoverViewedProperties);
           }}
         />
-        <Td dataLabel={overviewColumns[1].label}>
-          <TableRowTitleDescription
-            title={
-              <span className="pf-v6-u-font-weight-bold">
-                {row.modelDetails.displayName ?? row.id}
+      </Td>
+      <Td dataLabel={overviewColumns[4].label}>
+        <Flex direction={{ default: 'column' }} gap={{ default: 'gapNone' }}>
+          <FlexItem>
+            <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
+              <span className="pf-v6-u-font-size-sm">{row.subscriptions.length} subscriptions</span>
+              {row.subscriptions.length === 0 && <NoSubscriptionsWarning />}
+            </Flex>
+          </FlexItem>
+          <FlexItem>
+            <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
+              <span className="pf-v6-u-font-size-sm">
+                {row.authPolicies.length} authorization policies
               </span>
-            }
-            subtitle={row.id}
-            description={row.modelDetails.description}
-            truncateDescriptionLines={2}
+              {row.authPolicies.length === 0 && <NoPoliciesWarning />}
+            </Flex>
+          </FlexItem>
+        </Flex>
+      </Td>
+      <Td isActionCell>
+        <ActionsColumn
+          data-testid="overview-model-actions"
+          items={[
+            {
+              title: 'Manage access and rate limits',
+              onClick: onManageAccess,
+            },
+          ]}
+        />
+      </Td>
+    </Tr>
+    <Tr isExpanded={isExpanded}>
+      <Td colSpan={overviewColumns.length}>
+        <ExpandableRowContent>
+          <ExpandedModelContent
+            subscriptions={row.subscriptions}
+            policies={row.authPolicies}
+            returnTo={RETURN_TO}
           />
-        </Td>
-        <Td dataLabel={overviewColumns[2].label}>{row.namespace}</Td>
-        <Td dataLabel={overviewColumns[3].label}>
-          <PhaseLabel
-            phase={row.modelDetails.phase}
-            statusMessage={row.modelDetails.statusMessage}
-            status={row.modelDetails.status}
-            conditionType={row.modelDetails.conditionType}
-            lastTransitionTime={row.modelDetails.lastTransitionTime}
-            reason={row.modelDetails.reason}
-            resourceType={PhaseResourceType.MODEL}
-            resourceName={row.modelDetails.displayName ?? row.id}
-            onClick={() => {
-              fireMiscTrackingEvent(MaaSEvents.MAAS_GOVERNANCE_STATUS_POPOVER_VIEWED, {
-                popoverType: EventTrackingPopoverType.STATUS,
-                status: convertStringToPopoverViewedStatus(row.modelDetails.phase),
-                location: PhaseLabelLocation.OVERVIEW,
-              } satisfies MaaSGovernanceStatusPopoverViewedProperties);
-            }}
-          />
-        </Td>
-        <Td dataLabel={overviewColumns[4].label}>
-          <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
-            <FlexItem>{row.subscriptions.length}</FlexItem>
-            {row.subscriptions.length === 0 && (
-              <FlexItem>
-                <NoSubscriptionsWarning />
-              </FlexItem>
-            )}
-          </Flex>
-        </Td>
-        <Td dataLabel={overviewColumns[5].label}>
-          <Flex gap={{ default: 'gapSm' }} alignItems={{ default: 'alignItemsCenter' }}>
-            <FlexItem>{row.authPolicies.length}</FlexItem>
-            {row.authPolicies.length === 0 && (
-              <FlexItem>
-                <NoPoliciesWarning />
-              </FlexItem>
-            )}
-          </Flex>
-        </Td>
-        <Td isActionCell>
-          <ActionsColumn
-            data-testid="overview-model-actions"
-            items={[
-              {
-                title: 'Create subscription',
-                onClick: () =>
-                  navigate(`${URL_PREFIX}/maas-governance/subscriptions/create`, {
-                    state: {
-                      returnTo: RETURN_TO,
-                      breadcrumbLabel: 'MaaS governance',
-                      preSelectedModel: { name: row.id, namespace: row.namespace },
-                    },
-                  }),
-              },
-              {
-                title: 'Create authorization policy',
-                onClick: () =>
-                  navigate(`${URL_PREFIX}/maas-governance/auth-policies/create`, {
-                    state: {
-                      returnTo: RETURN_TO,
-                      breadcrumbLabel: 'MaaS governance',
-                      preSelectedModel: { name: row.id, namespace: row.namespace },
-                    },
-                  }),
-              },
-            ]}
-          />
-        </Td>
-      </Tr>
-      <Tr isExpanded={isExpanded}>
-        <Td colSpan={overviewColumns.length}>
-          <ExpandableRowContent>
-            <ExpandedModelContent
-              subscriptions={row.subscriptions}
-              policies={row.authPolicies}
-              returnTo={RETURN_TO}
-            />
-          </ExpandableRowContent>
-        </Td>
-      </Tr>
-    </Tbody>
-  );
-};
+        </ExpandableRowContent>
+      </Td>
+    </Tr>
+  </Tbody>
+);
 
 export default OverviewTableRow;

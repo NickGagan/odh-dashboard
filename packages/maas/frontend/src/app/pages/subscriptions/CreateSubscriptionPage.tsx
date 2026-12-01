@@ -5,6 +5,7 @@ import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import {
   getBackUrl,
   getBreadcrumbLabelFromState,
+  getPreSelectedGroupFromState,
   getPreSelectedModelFromState,
 } from '~/app/utilities/maasGovernanceNavigation';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
@@ -17,6 +18,7 @@ const CreateSubscriptionPage: React.FC = () => {
   const returnTo = backUrl;
   const breadcrumbLabel = getBreadcrumbLabelFromState(state) ?? 'Subscriptions';
   const preSelectedModel = getPreSelectedModelFromState(state);
+  const preSelectedGroup = getPreSelectedGroupFromState(state);
 
   return (
     <ApplicationsPage
@@ -44,6 +46,7 @@ const CreateSubscriptionPage: React.FC = () => {
         policies={policies}
         returnTo={returnTo}
         preSelectedModel={preSelectedModel}
+        preSelectedGroup={preSelectedGroup}
       />
     </ApplicationsPage>
   );

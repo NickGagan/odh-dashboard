@@ -1,4 +1,8 @@
-import { getSubscriptionViewUrl, isMaaSPortalHost } from '~/app/utilities/maasGovernanceNavigation';
+import {
+  getPreSelectedGroupFromState,
+  getSubscriptionViewUrl,
+  isMaaSPortalHost,
+} from '~/app/utilities/maasGovernanceNavigation';
 
 describe('MaaS governance navigation', () => {
   const originalPathname = window.location.pathname;
@@ -23,5 +27,13 @@ describe('MaaS governance navigation', () => {
     expect(getSubscriptionViewUrl('subscription/name')).toBe(
       '/maas/maas-governance/subscriptions/view/subscription%2Fname',
     );
+  });
+
+  it('reads a non-empty preselected group from router state', () => {
+    expect(getPreSelectedGroupFromState({ preSelectedGroup: 'risk-analysts' })).toBe(
+      'risk-analysts',
+    );
+    expect(getPreSelectedGroupFromState({ preSelectedGroup: '  ' })).toBeUndefined();
+    expect(getPreSelectedGroupFromState({})).toBeUndefined();
   });
 });

@@ -61,6 +61,13 @@ export type PolicyFormProps = {
   initialPolicy?: MaaSAuthPolicy;
   returnTo?: string;
   preSelectedModel?: { name: string; namespace?: string };
+  preSelectedGroup?: string;
+  preSelectedGroups?: string[];
+  preSelectedModels?: MaaSModelRefSummary[];
+  onStagedSubmit?: (policy: MaaSAuthPolicy) => void;
+  onStagedCancel?: () => void;
+  isEmbedded?: boolean;
+  primaryLabel?: string;
   editSource?: EventTrackingEditSource;
 };
 
@@ -72,6 +79,13 @@ const PolicyForm: React.FC<PolicyFormProps> = ({
   initialPolicy,
   returnTo,
   preSelectedModel,
+  preSelectedGroup,
+  preSelectedGroups,
+  preSelectedModels,
+  onStagedSubmit,
+  onStagedCancel,
+  isEmbedded,
+  primaryLabel,
   editSource,
 }) => {
   const navigate = useNavigate();
@@ -89,19 +103,42 @@ const PolicyForm: React.FC<PolicyFormProps> = ({
   );
 
   const [selectedGroups, setSelectedGroups] = React.useState<SelectionOptions[]>(() => {
+    const preSelectedNames = [
+      ...(preSelectedGroup?.trim() ? [preSelectedGroup.trim()] : []),
+      ...(preSelectedGroups ?? []),
+    ];
     if (initialPolicy) {
       const groupNames = initialPolicy.subjects.groups?.map((g) => g.name) ?? [];
-      const allNames = [...new Set([...groups, ...groupNames])];
-      return allNames.map((g) => ({ id: g, name: g, selected: groupNames.includes(g) }));
+      const selectedNames = new Set([...groupNames, ...preSelectedNames]);
+      const allNames = [...new Set([...groups, ...selectedNames])];
+      return allNames.map((g) => ({ id: g, name: g, selected: selectedNames.has(g) }));
     }
-    return groups.map((group) => ({ id: group, name: group, selected: false }));
+    const selectedNames = new Set(preSelectedNames);
+    const allNames = [...new Set([...groups, ...selectedNames])];
+    return allNames.map((group) => ({
+      id: group,
+      name: group,
+      selected: selectedNames.has(group),
+    }));
   });
 
   const [groupsTouched, setGroupsTouched] = React.useState(false);
   const [modelsTouched, setModelsTouched] = React.useState(false);
   const [selectedModels, setSelectedModels] = React.useState<MaaSModelRefSummary[]>(() => {
     if (initialPolicy) {
-      return modelRefsToSummaries(initialPolicy.modelRefs, modelRefs);
+      const existingModels = modelRefsToSummaries(initialPolicy.modelRefs, modelRefs);
+      const existingKeys = new Set(
+        existingModels.map((model) => `${model.namespace}/${model.name}`),
+      );
+      return [
+        ...existingModels,
+        ...(preSelectedModels ?? []).filter(
+          (model) => !existingKeys.has(`${model.namespace}/${model.name}`),
+        ),
+      ];
+    }
+    if (preSelectedModels?.length) {
+      return preSelectedModels;
     }
     if (preSelectedModel) {
       const match = modelRefs.find(
@@ -168,6 +205,18 @@ const PolicyForm: React.FC<PolicyFormProps> = ({
       const apiOpts: APIOptions = {};
       if (!initialPolicy) {
         const request: CreatePolicyRequest = { name: nameDescData.k8sName.value, ...sharedFields };
+        if (onStagedSubmit) {
+          onStagedSubmit({
+            name: request.name,
+            namespace: selectedModels[0]?.namespace ?? '',
+            displayName: request.displayName,
+            description: request.description,
+            modelRefs: request.modelRefs,
+            subjects: request.subjects,
+          });
+          setIsSubmitting(false);
+          return;
+        }
         await createAuthPolicy()(apiOpts, request);
         fireFormTrackingEvent(MaaSEvents.AUTH_POLICY_CREATED, {
           outcome: TrackingOutcome.submit,
@@ -182,6 +231,11 @@ const PolicyForm: React.FC<PolicyFormProps> = ({
         } satisfies AuthPolicyCreatedSuccessProperties);
       } else {
         const request: UpdatePolicyRequest = sharedFields;
+        if (onStagedSubmit) {
+          onStagedSubmit({ ...initialPolicy, ...request });
+          setIsSubmitting(false);
+          return;
+        }
         await updateAuthPolicy(initialPolicy.name)(apiOpts, request);
         fireFormTrackingEvent(MaaSEvents.AUTH_POLICY_UPDATED, {
           outcome: TrackingOutcome.submit,
@@ -218,155 +272,157 @@ const PolicyForm: React.FC<PolicyFormProps> = ({
     }
   };
 
-  const primaryLabel = initialPolicy ? 'Save changes' : 'Create authorization policy';
+  const submitLabel =
+    primaryLabel ?? (initialPolicy ? 'Save changes' : 'Create authorization policy');
   const primaryLoadingLabel = initialPolicy ? 'Saving...' : 'Creating...';
 
-  return (
-    <PageSection hasBodyWrapper={false}>
-      <Form maxWidth="750px">
-        <K8sNameDescriptionField
-          data={nameDescData}
-          onDataChange={onNameDescChange}
-          dataTestId="policy-name-desc"
-        />
+  const form = (
+    <Form maxWidth="750px">
+      <K8sNameDescriptionField
+        data={nameDescData}
+        onDataChange={onNameDescChange}
+        dataTestId="policy-name-desc"
+      />
 
-        <FormGroup label="Groups" fieldId="policy-groups" isRequired>
+      <FormGroup label="Groups" fieldId="policy-groups" isRequired>
+        <FormHelperText>
+          <HelperText>
+            <HelperTextItem>
+              Select user groups that can access models in this authorization policy.
+            </HelperTextItem>
+          </HelperText>
+        </FormHelperText>
+        <MultiSelection
+          ariaLabel="Select groups or type to add a new group"
+          value={selectedGroups}
+          setValue={(newValue) => {
+            setGroupsTouched(true);
+            setSelectedGroups(newValue);
+          }}
+          toggleTestId="policy-groups"
+          isCreatable
+          createOptionMessage={(value) => `Add group "${value}"`}
+          placeholder="Select groups or type to add a new group"
+        />
+        {selectedGroupNames.includes(SYSTEM_AUTHENTICATED_GROUP) && <SystemAuthenticatedWarning />}
+        {groupsValidationError && (
           <FormHelperText>
             <HelperText>
-              <HelperTextItem>
-                Select user groups that can access models in this authorization policy.
-              </HelperTextItem>
+              <HelperTextItem variant="error">{groupsValidationError}</HelperTextItem>
             </HelperText>
           </FormHelperText>
-          <MultiSelection
-            ariaLabel="Select groups or type to add a new group"
-            value={selectedGroups}
-            setValue={(newValue) => {
-              setGroupsTouched(true);
-              setSelectedGroups(newValue);
+        )}
+      </FormGroup>
+
+      {modelRefs.length === 0 ? (
+        <Alert
+          variant="warning"
+          isInline
+          title="No models available"
+          data-testid="policy-no-models-warning"
+        >
+          There are no model endpoints available on the cluster. To create an authorization policy,
+          first deploy a model from the{' '}
+          <Link to="/ai-hub/models/deployments">Deployments page</Link> and create a MaaSModelRef.
+        </Alert>
+      ) : (
+        <>
+          <MaasModelsSection
+            modelRefSummaries={selectedModels}
+            hideColumns={['tokenLimits', 'status']}
+            editable
+            onAddModels={() => setIsAddModelsModalOpen(true)}
+            onRemoveModel={(index) => {
+              setModelsTouched(true);
+              handleRemoveModelAt(index);
             }}
-            toggleTestId="policy-groups"
-            isCreatable
-            createOptionMessage={(value) => `Add group "${value}"`}
-            placeholder="Select groups or type to add a new group"
+            helperText={
+              <Content>
+                Add models that subjects of this authorization policy will be granted access to.
+              </Content>
+            }
+            validationError={
+              modelsTouched && getFieldValidation(['models'], true).length > 0
+                ? getFieldValidation(['models'], true)[0].message
+                : undefined
+            }
+            formGroupFieldId="policy-models"
+            sectionTestId="policy-models-section"
+            tableTestId="policy-models-table"
+            tableAriaLabel="Policy models"
+            addModelsButtonTestId="policy-add-models-button"
+            addModelsButtonAriaLabel="Add models to authorization policy"
+            resourceType="authorization policy"
           />
-          {selectedGroupNames.includes(SYSTEM_AUTHENTICATED_GROUP) && (
-            <SystemAuthenticatedWarning />
-          )}
-          {groupsValidationError && (
-            <FormHelperText>
-              <HelperText>
-                <HelperTextItem variant="error">{groupsValidationError}</HelperTextItem>
-              </HelperText>
-            </FormHelperText>
-          )}
-        </FormGroup>
-
-        {modelRefs.length === 0 ? (
-          <Alert
-            variant="warning"
-            isInline
-            title="No models available"
-            data-testid="policy-no-models-warning"
-          >
-            There are no model endpoints available on the cluster. To create an authorization
-            policy, first deploy a model from the{' '}
-            <Link to="/ai-hub/models/deployments">Deployments page</Link> and create a MaaSModelRef.
-          </Alert>
-        ) : (
-          <>
-            <MaasModelsSection
-              modelRefSummaries={selectedModels}
-              hideColumns={['tokenLimits', 'status']}
-              editable
-              onAddModels={() => setIsAddModelsModalOpen(true)}
-              onRemoveModel={(index) => {
+          {isAddModelsModalOpen && (
+            <AddModelsModal
+              modalSource="policy"
+              availableModelRefs={modelRefs}
+              allSubscriptions={subscriptions}
+              allPolicies={policies}
+              currentModels={selectedModels.map((m) => ({ modelRefSummary: m }))}
+              onAdd={(refs) => {
                 setModelsTouched(true);
-                handleRemoveModelAt(index);
+                handleAddModels(refs);
               }}
-              helperText={
-                <Content>
-                  Add models that subjects of this authorization policy will be granted access to.
-                </Content>
-              }
-              validationError={
-                modelsTouched && getFieldValidation(['models'], true).length > 0
-                  ? getFieldValidation(['models'], true)[0].message
-                  : undefined
-              }
-              formGroupFieldId="policy-models"
-              sectionTestId="policy-models-section"
-              tableTestId="policy-models-table"
-              tableAriaLabel="Policy models"
-              addModelsButtonTestId="policy-add-models-button"
-              addModelsButtonAriaLabel="Add models to authorization policy"
-              resourceType="authorization policy"
+              onRemove={(refs) => {
+                setModelsTouched(true);
+                handleRemoveModelsByRef(refs);
+              }}
+              onClose={() => setIsAddModelsModalOpen(false)}
+              ariaLabel="Add models to authorization policy"
+              title="Add models to authorization policy"
+              description="Select model endpoints to grant access to through this authorization policy."
             />
-            {isAddModelsModalOpen && (
-              <AddModelsModal
-                modalSource="policy"
-                availableModelRefs={modelRefs}
-                allSubscriptions={subscriptions}
-                allPolicies={policies}
-                currentModels={selectedModels.map((m) => ({ modelRefSummary: m }))}
-                onAdd={(refs) => {
-                  setModelsTouched(true);
-                  handleAddModels(refs);
-                }}
-                onRemove={(refs) => {
-                  setModelsTouched(true);
-                  handleRemoveModelsByRef(refs);
-                }}
-                onClose={() => setIsAddModelsModalOpen(false)}
-                ariaLabel="Add models to authorization policy"
-                title="Add models to authorization policy"
-                description="Select model endpoints to grant access to through this authorization policy."
-              />
-            )}
-          </>
-        )}
+          )}
+        </>
+      )}
 
-        {submitError && (
-          <Alert variant="danger" isInline title="Failed to save authorization policy">
-            {submitError}
-          </Alert>
-        )}
+      {submitError && (
+        <Alert variant="danger" isInline title="Failed to save authorization policy">
+          {submitError}
+        </Alert>
+      )}
 
-        <ActionGroup>
-          <Button
-            variant="primary"
-            onClick={handleSubmit}
-            isDisabled={!canSubmit}
-            isLoading={isSubmitting}
-            data-testid="policy-submit-button"
-          >
-            {isSubmitting ? primaryLoadingLabel : primaryLabel}
-          </Button>
-          <Button
-            variant="link"
-            onClick={() => {
-              navigate(returnTo ?? getSectionUrl('auth-policies'));
-              fireFormTrackingEvent(
-                initialPolicy ? MaaSEvents.AUTH_POLICY_UPDATED : MaaSEvents.AUTH_POLICY_CREATED,
-                initialPolicy
-                  ? ({
-                      outcome: TrackingOutcome.cancel,
-                      editSource,
-                    } satisfies AuthPolicyUpdatedCancelProperties)
-                  : ({
-                      outcome: TrackingOutcome.cancel,
-                    } satisfies AuthPolicyCreatedCancelProperties),
-              );
-            }}
-            isDisabled={isSubmitting}
-            data-testid="policy-cancel-button"
-          >
-            Cancel
-          </Button>
-        </ActionGroup>
-      </Form>
-    </PageSection>
+      <ActionGroup>
+        <Button
+          variant="primary"
+          onClick={handleSubmit}
+          isDisabled={!canSubmit}
+          isLoading={isSubmitting}
+          data-testid="policy-submit-button"
+        >
+          {isSubmitting ? primaryLoadingLabel : submitLabel}
+        </Button>
+        <Button
+          variant="link"
+          onClick={() => {
+            if (onStagedCancel) {
+              onStagedCancel();
+              return;
+            }
+            navigate(returnTo ?? getSectionUrl('auth-policies'));
+            fireFormTrackingEvent(
+              initialPolicy ? MaaSEvents.AUTH_POLICY_UPDATED : MaaSEvents.AUTH_POLICY_CREATED,
+              initialPolicy
+                ? ({
+                    outcome: TrackingOutcome.cancel,
+                    editSource,
+                  } satisfies AuthPolicyUpdatedCancelProperties)
+                : ({
+                    outcome: TrackingOutcome.cancel,
+                  } satisfies AuthPolicyCreatedCancelProperties),
+            );
+          }}
+          isDisabled={isSubmitting}
+          data-testid="policy-cancel-button"
+        >
+          Cancel
+        </Button>
+      </ActionGroup>
+    </Form>
   );
+  return isEmbedded ? form : <PageSection hasBodyWrapper={false}>{form}</PageSection>;
 };
 
 export default PolicyForm;

@@ -12,6 +12,8 @@ import {
 } from './overview/const';
 import { filterOverviewModels } from './overview/utils';
 import EmptyStatePage from './EmptyStatePage';
+import ManageGroupAccessTearsheet from './overview/ManageGroupAccessTearsheet';
+import ManageModelAccessTearsheet from './overview/ManageModelAccessTearsheet';
 
 const OVERVIEW_RETURN_TO = `${URL_PREFIX}/maas-governance/overview`;
 
@@ -37,6 +39,11 @@ const OverviewTab: React.FC = () => {
       [OverviewFilterOptions.modelName]: fromState,
     };
   });
+  const [selectedModel, setSelectedModel] = React.useState<{
+    namespace: string;
+    name: string;
+  }>();
+  const [isGroupAccessOpen, setIsGroupAccessOpen] = React.useState(false);
 
   const onFilterUpdate = React.useCallback(
     (key: string, value?: string | { label: string; value: string }) => {
@@ -50,6 +57,15 @@ const OverviewTab: React.FC = () => {
   const filteredRows = React.useMemo(
     () => filterOverviewModels(rows, filterData),
     [rows, filterData],
+  );
+  const selectedRow = React.useMemo(
+    () =>
+      selectedModel
+        ? rows.find(
+            (row) => row.namespace === selectedModel.namespace && row.id === selectedModel.name,
+          )
+        : undefined,
+    [rows, selectedModel],
   );
 
   if (!loaded && !error) {
@@ -97,19 +113,35 @@ const OverviewTab: React.FC = () => {
     );
   }
 
+  const overviewTable = (
+    <OverviewTable
+      data={filteredRows}
+      onClearFilters={onClearFilters}
+      onManageAccess={(row) => setSelectedModel({ namespace: row.namespace, name: row.id })}
+      toolbarContent={
+        <OverviewToolbar
+          filterData={filterData}
+          onFilterUpdate={onFilterUpdate}
+          onManageGroupAccess={() => setIsGroupAccessOpen(true)}
+          returnTo={OVERVIEW_RETURN_TO}
+        />
+      }
+    />
+  );
+
   return (
     <PageSection isFilled>
-      <OverviewTable
-        data={filteredRows}
-        onClearFilters={onClearFilters}
-        toolbarContent={
-          <OverviewToolbar
-            filterData={filterData}
-            onFilterUpdate={onFilterUpdate}
-            returnTo={OVERVIEW_RETURN_TO}
-          />
-        }
-      />
+      {isGroupAccessOpen ? (
+        <ManageGroupAccessTearsheet onClose={() => setIsGroupAccessOpen(false)}>
+          {overviewTable}
+        </ManageGroupAccessTearsheet>
+      ) : selectedRow ? (
+        <ManageModelAccessTearsheet model={selectedRow} onClose={() => setSelectedModel(undefined)}>
+          {overviewTable}
+        </ManageModelAccessTearsheet>
+      ) : (
+        overviewTable
+      )}
     </PageSection>
   );
 };

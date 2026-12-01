@@ -2,7 +2,11 @@ import React from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { Breadcrumb, BreadcrumbItem } from '@patternfly/react-core';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import { getBackUrl, getSubscriptionViewUrl } from '~/app/utilities/maasGovernanceNavigation';
+import {
+  getBackUrl,
+  getPreSelectedGroupFromState,
+  getSubscriptionViewUrl,
+} from '~/app/utilities/maasGovernanceNavigation';
 import { useGetSubscriptionInfo } from '~/app/hooks/useGetSubscriptionInfo';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
 import { EventTrackingEditSource } from '~/app/types/event-tracking';
@@ -14,6 +18,7 @@ const EditSubscriptionPage: React.FC = () => {
   const base = getBackUrl(state, 'subscriptions');
   const returnTo = base;
   const [subscriptionInfo, infoLoaded, infoError] = useGetSubscriptionInfo(subscriptionName);
+  const preSelectedGroup = getPreSelectedGroupFromState(state);
   const {
     groups,
     modelRefs,
@@ -76,6 +81,7 @@ const EditSubscriptionPage: React.FC = () => {
           policies={policies}
           subscriptionInfo={subscriptionInfo}
           returnTo={returnTo}
+          preSelectedGroup={preSelectedGroup}
           editSource={editSource}
         />
       )}

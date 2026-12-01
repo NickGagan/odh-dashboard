@@ -58,6 +58,18 @@ export const getPreSelectedModelFromState = (
   return { name: model.name, namespace };
 };
 
+export const getPreSelectedGroupFromState = (state: unknown): string | undefined => {
+  if (state == null || typeof state !== 'object' || !('preSelectedGroup' in state)) {
+    return undefined;
+  }
+
+  const obj: Record<string, unknown> = Object.assign({}, state);
+  const { preSelectedGroup } = obj;
+  return typeof preSelectedGroup === 'string' && preSelectedGroup.trim()
+    ? preSelectedGroup
+    : undefined;
+};
+
 export const getReturnToFromState = (state: unknown): string | undefined => {
   if (state == null || typeof state !== 'object' || !('returnTo' in state)) {
     return undefined;

@@ -17,12 +17,14 @@ type OverviewToolbarProps = {
     key: OverviewFilterOptions,
     value?: string | { label: string; value: string },
   ) => void;
+  onManageGroupAccess: () => void;
   returnTo?: string;
 };
 
 const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
   filterData,
   onFilterUpdate,
+  onManageGroupAccess,
   returnTo,
 }) => (
   <FilterToolbar<OverviewFilterOptions>
@@ -119,6 +121,15 @@ const OverviewToolbar: React.FC<OverviewToolbarProps> = ({
     onFilterUpdate={onFilterUpdate}
   >
     <ToolbarGroup>
+      <ToolbarItem>
+        <Button
+          variant="primary"
+          onClick={onManageGroupAccess}
+          data-testid="toolbar-manage-group-access-button"
+        >
+          Manage group access
+        </Button>
+      </ToolbarItem>
       <ToolbarItem>
         <Button
           variant="secondary"

@@ -66,6 +66,14 @@ type CreateSubscriptionFormProps = {
   subscriptionInfo?: SubscriptionInfoResponse;
   returnTo?: string;
   preSelectedModel?: { name: string; namespace?: string };
+  preSelectedGroup?: string;
+  preSelectedGroups?: string[];
+  preSelectedModels?: MaaSModelRefSummary[];
+  onStagedSubmit?: (subscription: MaaSSubscription) => void;
+  onStagedCancel?: () => void;
+  isEmbedded?: boolean;
+  primaryLabel?: string;
+  defaultCreateAuthPolicy?: boolean;
   editSource?: EventTrackingEditSource;
 };
 const MAX_PRIORITY = 2147483647;
@@ -125,6 +133,14 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
   subscriptionInfo,
   returnTo,
   preSelectedModel,
+  preSelectedGroup,
+  preSelectedGroups,
+  preSelectedModels,
+  onStagedSubmit,
+  onStagedCancel,
+  isEmbedded,
+  primaryLabel,
+  defaultCreateAuthPolicy = true,
   editSource,
 }) => {
   const navigate = useNavigate();
@@ -149,19 +165,26 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
   );
 
   const [selectedGroups, setSelectedGroups] = React.useState<SelectionOptions[]>(() => {
+    const preSelectedNames = [
+      ...(preSelectedGroup?.trim() ? [preSelectedGroup.trim()] : []),
+      ...(preSelectedGroups ?? []),
+    ];
     if (subscription) {
       const existingGroupNames = new Set(subscription.owner.groups.map((g) => g.name));
-      const allGroupNames = new Set([...groups, ...existingGroupNames]);
+      const selectedNames = new Set([...existingGroupNames, ...preSelectedNames]);
+      const allGroupNames = new Set([...groups, ...selectedNames]);
       return Array.from(allGroupNames).map((group) => ({
         id: group,
         name: group,
-        selected: existingGroupNames.has(group),
+        selected: selectedNames.has(group),
       }));
     }
-    return groups.map((group) => ({
+    const selectedNames = new Set(preSelectedNames);
+    const allGroupNames = new Set([...groups, ...selectedNames]);
+    return Array.from(allGroupNames).map((group) => ({
       id: group,
       name: group,
-      selected: false,
+      selected: selectedNames.has(group),
     }));
   });
   const [groupsTouched, setGroupsTouched] = React.useState(false);
@@ -169,13 +192,34 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
   const [inferencePriority, setInferencePriority] = React.useState<number | undefined>(
     subscription?.inferencePriority,
   );
-  const [createAuthPolicy, setCreateAuthPolicy] = React.useState(true);
+  const [createAuthPolicy, setCreateAuthPolicy] = React.useState(defaultCreateAuthPolicy);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
 
   const [initialModels] = React.useState<SubscriptionModelEntry[]>(() => {
     if (subscriptionInfo) {
-      return buildInitialModels(subscriptionInfo);
+      const existingModels = buildInitialModels(subscriptionInfo);
+      const existingKeys = new Set(
+        existingModels.map(
+          (model) => `${model.modelRefSummary.namespace}/${model.modelRefSummary.name}`,
+        ),
+      );
+      const additionalModels = (preSelectedModels ?? []).filter(
+        (model) => !existingKeys.has(`${model.namespace}/${model.name}`),
+      );
+      return [
+        ...existingModels,
+        ...additionalModels.map((model) => ({
+          modelRefSummary: model,
+          tokenRateLimits: [],
+        })),
+      ];
+    }
+    if (preSelectedModels?.length) {
+      return preSelectedModels.map((model) => ({
+        modelRefSummary: model,
+        tokenRateLimits: [],
+      }));
     }
     if (preSelectedModel) {
       const match = modelRefs.find(
@@ -298,6 +342,11 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
           inferencePriority: effectiveInferencePriority,
           resourceVersion: subscription.resourceVersion,
         };
+        if (onStagedSubmit) {
+          onStagedSubmit({ ...subscription, ...request });
+          setIsSubmitting(false);
+          return;
+        }
         await updateSubscription()(apiOpts, subscription.name, request);
         fireFormTrackingEvent(MaaSEvents.SUBSCRIPTION_UPDATED, {
           outcome: TrackingOutcome.submit,
@@ -318,6 +367,19 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
           inferencePriority: effectiveInferencePriority,
           createAuthPolicy,
         };
+        if (onStagedSubmit) {
+          onStagedSubmit({
+            name: request.name,
+            namespace: models[0]?.modelRefSummary.namespace ?? '',
+            displayName: request.displayName,
+            description: request.description,
+            owner: request.owner,
+            modelRefs: request.modelRefs,
+            inferencePriority: request.inferencePriority,
+          });
+          setIsSubmitting(false);
+          return;
+        }
         await createSubscription()(apiOpts, request);
         fireFormTrackingEvent(MaaSEvents.SUBSCRIPTION_CREATED, {
           outcome: TrackingOutcome.submit,
@@ -360,282 +422,282 @@ const CreateSubscriptionForm: React.FC<CreateSubscriptionFormProps> = ({
     ? EventTrackingPrefillSource.MODEL
     : EventTrackingPrefillSource.NONE;
 
-  return (
-    <PageSection hasBodyWrapper={false}>
-      <Form maxWidth="750px">
-        <K8sNameDescriptionField
-          data={nameDescData}
-          onDataChange={onNameDescChange}
-          dataTestId="subscription-name-desc"
-        />
+  const form = (
+    <Form maxWidth="750px">
+      <K8sNameDescriptionField
+        data={nameDescData}
+        onDataChange={onNameDescChange}
+        dataTestId="subscription-name-desc"
+      />
 
-        <FormGroup label="Groups" fieldId="subscription-groups" isRequired>
+      <FormGroup label="Groups" fieldId="subscription-groups" isRequired>
+        <FormHelperText>
+          <HelperText>
+            <HelperTextItem>
+              Select user groups that can access models in this subscription.
+            </HelperTextItem>
+          </HelperText>
+        </FormHelperText>
+        <MultiSelection
+          ariaLabel="Select groups"
+          value={selectedGroups}
+          setValue={(newValue) => {
+            setGroupsTouched(true);
+            setSelectedGroups(newValue);
+          }}
+          toggleTestId="subscription-groups"
+          isCreatable
+          createOptionMessage={(value) => `Add group "${value}"`}
+          placeholder="Select groups"
+        />
+        {selectedGroupNames.includes(SYSTEM_AUTHENTICATED_GROUP) && <SystemAuthenticatedWarning />}
+        {groupsTouched && getFieldValidation(['groups'], true).length > 0 && (
           <FormHelperText>
             <HelperText>
-              <HelperTextItem>
-                Select user groups that can access models in this subscription.
+              <HelperTextItem variant="error">
+                {getFieldValidation(['groups'], true)[0].message}
               </HelperTextItem>
             </HelperText>
           </FormHelperText>
-          <MultiSelection
-            ariaLabel="Select groups"
-            value={selectedGroups}
-            setValue={(newValue) => {
-              setGroupsTouched(true);
-              setSelectedGroups(newValue);
-            }}
-            toggleTestId="subscription-groups"
-            isCreatable
-            createOptionMessage={(value) => `Add group "${value}"`}
-            placeholder="Select groups"
-          />
-          {selectedGroupNames.includes(SYSTEM_AUTHENTICATED_GROUP) && (
-            <SystemAuthenticatedWarning />
-          )}
-          {groupsTouched && getFieldValidation(['groups'], true).length > 0 && (
-            <FormHelperText>
-              <HelperText>
-                <HelperTextItem variant="error">
-                  {getFieldValidation(['groups'], true)[0].message}
-                </HelperTextItem>
-              </HelperText>
-            </FormHelperText>
-          )}
-        </FormGroup>
+        )}
+      </FormGroup>
 
-        {showNoModelsWarning ? (
-          <Alert
-            variant="warning"
-            isInline
-            title="No models available"
-            data-testid="no-models-warning"
-          >
-            There are no model endpoints available on the cluster. To create a subscription, first
-            deploy a model from the <Link to="/ai-hub/models/deployments">Deployments page</Link>{' '}
-            and create a MaaSModelRef.
-          </Alert>
-        ) : (
-          <>
-            <MaasModelsSection
-              modelRefSummaries={models.map((m) => m.modelRefSummary)}
-              modelRefsWithRateLimits={models.map((m) => ({
-                name: m.modelRefSummary.name,
-                namespace: m.modelRefSummary.namespace,
-                tokenRateLimits: m.tokenRateLimits,
-              }))}
-              hideColumns={['status']}
-              editable
-              onAddModels={canAddModels ? () => setIsAddModelsModalOpen(true) : undefined}
-              onEditLimits={(index) => setEditLimitsTarget(index)}
-              onRemoveModel={(index) => {
-                setModelsTouched(true);
-                clearInferencePriorityIfNoInternalModels(models.filter((_, i) => i !== index));
-                handleRemoveModel(index);
-              }}
-              validationError={
-                modelsTouched && getFieldValidation(['models'], true).length > 0
-                  ? getFieldValidation(['models'], true)[0].message
-                  : undefined
-              }
-              resourceType="subscription"
-            />
-            {hasInternalModel && isInferencePriorityFieldEnabled && (
-              <FormGroup label="Inference priority" fieldId="subscription-inference-priority">
-                <FormHelperText>
-                  <HelperText>
-                    <HelperTextItem variant="default">
-                      This value determines the scheduling order of inference requests for all
-                      internal models in this subscription. Requests with a higher priority value
-                      are scheduled first. If not specified, the default value of 0 is used.
-                    </HelperTextItem>
-                  </HelperText>
-                </FormHelperText>
-                <NumberInputWrapper
-                  id="subscription-inference-priority"
-                  data-testid="subscription-inference-priority"
-                  value={
-                    inferencePriority == null || Number.isNaN(inferencePriority)
-                      ? ''
-                      : inferencePriority
+      {showNoModelsWarning ? (
+        <Alert
+          variant="warning"
+          isInline
+          title="No models available"
+          data-testid="no-models-warning"
+        >
+          There are no model endpoints available on the cluster. To create a subscription, first
+          deploy a model from the <Link to="/ai-hub/models/deployments">Deployments page</Link> and
+          create a MaaSModelRef.
+        </Alert>
+      ) : (
+        <>
+          <MaasModelsSection
+            modelRefSummaries={models.map((m) => m.modelRefSummary)}
+            modelRefsWithRateLimits={models.map((m) => ({
+              name: m.modelRefSummary.name,
+              namespace: m.modelRefSummary.namespace,
+              tokenRateLimits: m.tokenRateLimits,
+            }))}
+            hideColumns={['status']}
+            editable
+            onAddModels={canAddModels ? () => setIsAddModelsModalOpen(true) : undefined}
+            onEditLimits={(index) => setEditLimitsTarget(index)}
+            onRemoveModel={(index) => {
+              setModelsTouched(true);
+              clearInferencePriorityIfNoInternalModels(models.filter((_, i) => i !== index));
+              handleRemoveModel(index);
+            }}
+            validationError={
+              modelsTouched && getFieldValidation(['models'], true).length > 0
+                ? getFieldValidation(['models'], true)[0].message
+                : undefined
+            }
+            resourceType="subscription"
+          />
+          {hasInternalModel && isInferencePriorityFieldEnabled && (
+            <FormGroup label="Inference priority" fieldId="subscription-inference-priority">
+              <FormHelperText>
+                <HelperText>
+                  <HelperTextItem variant="default">
+                    This value determines the scheduling order of inference requests for all
+                    internal models in this subscription. Requests with a higher priority value are
+                    scheduled first. If not specified, the default value of 0 is used.
+                  </HelperTextItem>
+                </HelperText>
+              </FormHelperText>
+              <NumberInputWrapper
+                id="subscription-inference-priority"
+                data-testid="subscription-inference-priority"
+                value={
+                  inferencePriority == null || Number.isNaN(inferencePriority)
+                    ? ''
+                    : inferencePriority
+                }
+                min={MIN_PRIORITY}
+                max={MAX_PRIORITY}
+                onChange={(newValue) => setInferencePriority(newValue)}
+              />
+            </FormGroup>
+          )}
+        </>
+      )}
+
+      {isAddModelsModalOpen && canAddModels && (
+        <AddModelsModal
+          modalSource="subscription"
+          availableModelRefs={modelRefs}
+          allSubscriptions={subscriptionsForConflictCheck}
+          allPolicies={policies}
+          currentModels={models}
+          onAdd={(refs) => {
+            setModelsTouched(true);
+            handleAddModels(refs);
+          }}
+          onRemove={(refs) => {
+            setModelsTouched(true);
+            const keysToRemove = new Set(refs.map((r) => `${r.namespace}/${r.name}`));
+            clearInferencePriorityIfNoInternalModels(
+              models.filter(
+                (m) =>
+                  !keysToRemove.has(`${m.modelRefSummary.namespace}/${m.modelRefSummary.name}`),
+              ),
+            );
+            handleRemoveModelsByRef(refs);
+          }}
+          onClose={() => setIsAddModelsModalOpen(false)}
+        />
+      )}
+
+      {editLimitsTarget != null && editingModel && (
+        <EditRateLimitsModal
+          modelName={editingModel.modelRefSummary.displayName ?? editingModel.modelRefSummary.name}
+          rateLimits={editingModel.tokenRateLimits}
+          onSave={handleSaveRateLimits}
+          onClose={handleCloseRateLimitsModal}
+        />
+      )}
+
+      {!isEditing && (
+        <FormGroup fieldId="subscription-create-auth-policy" label="Authorization policy">
+          <FormHelperText>
+            <HelperText>
+              <HelperTextItem>
+                To consume model endpoints through the API gateway, users must have both a
+                subscription and an authorization policy.
+              </HelperTextItem>
+            </HelperText>
+          </FormHelperText>
+          <Checkbox
+            id="subscription-create-auth-policy"
+            data-testid="subscription-create-auth-policy"
+            label={
+              <>
+                Create authorization policy{' '}
+                <Popover
+                  headerContent="Why create an authorization policy?"
+                  bodyContent={
+                    <>
+                      <p>
+                        A <b>subscription</b> (MaaSSubscription) defines which models should be
+                        available to certain groups on request, but it does not grant access to
+                        those models on its own.
+                      </p>
+                      <br />
+                      <p>
+                        An <b>authorization policy</b> (MaaSAuthPolicy) is a separate resource that
+                        authorizes specific groups to be able to access model endpoints through the
+                        API gateway.
+                      </p>
+                      <br />
+                      <p>
+                        Both resources are needed in order to consume model endpoints through the
+                        API gateway.
+                      </p>
+                    </>
                   }
-                  min={MIN_PRIORITY}
-                  max={MAX_PRIORITY}
-                  onChange={(newValue) => setInferencePriority(newValue)}
-                />
-              </FormGroup>
-            )}
-          </>
-        )}
-
-        {isAddModelsModalOpen && canAddModels && (
-          <AddModelsModal
-            modalSource="subscription"
-            availableModelRefs={modelRefs}
-            allSubscriptions={subscriptionsForConflictCheck}
-            allPolicies={policies}
-            currentModels={models}
-            onAdd={(refs) => {
-              setModelsTouched(true);
-              handleAddModels(refs);
-            }}
-            onRemove={(refs) => {
-              setModelsTouched(true);
-              const keysToRemove = new Set(refs.map((r) => `${r.namespace}/${r.name}`));
-              clearInferencePriorityIfNoInternalModels(
-                models.filter(
-                  (m) =>
-                    !keysToRemove.has(`${m.modelRefSummary.namespace}/${m.modelRefSummary.name}`),
-                ),
-              );
-              handleRemoveModelsByRef(refs);
-            }}
-            onClose={() => setIsAddModelsModalOpen(false)}
+                >
+                  <Button variant="plain" aria-label="Auth policy help" style={{ padding: 0 }}>
+                    <OutlinedQuestionCircleIcon />
+                  </Button>
+                </Popover>
+              </>
+            }
+            isChecked={createAuthPolicy}
+            onChange={(_event, checked) => setCreateAuthPolicy(checked)}
           />
-        )}
+        </FormGroup>
+      )}
 
-        {editLimitsTarget != null && editingModel && (
-          <EditRateLimitsModal
-            modelName={
-              editingModel.modelRefSummary.displayName ?? editingModel.modelRefSummary.name
-            }
-            rateLimits={editingModel.tokenRateLimits}
-            onSave={handleSaveRateLimits}
-            onClose={handleCloseRateLimitsModal}
-          />
-        )}
+      {showPolicyWarning && (
+        <Alert
+          variant="warning"
+          isInline
+          title="Authorization policies are not automatically updated"
+          data-testid="policy-change-warning"
+        >
+          If this subscription has associated authorization policies, you must manually update them
+          from the{' '}
+          <b>
+            <Link to={getSectionUrl('auth-policies')}>Authorization policies page</Link>
+          </b>{' '}
+          after saving your changes.
+        </Alert>
+      )}
 
-        {!isEditing && (
-          <FormGroup fieldId="subscription-create-auth-policy" label="Authorization policy">
-            <FormHelperText>
-              <HelperText>
-                <HelperTextItem>
-                  To consume model endpoints through the API gateway, users must have both a
-                  subscription and an authorization policy.
-                </HelperTextItem>
-              </HelperText>
-            </FormHelperText>
-            <Checkbox
-              id="subscription-create-auth-policy"
-              data-testid="subscription-create-auth-policy"
-              label={
-                <>
-                  Create authorization policy{' '}
-                  <Popover
-                    headerContent="Why create an authorization policy?"
-                    bodyContent={
-                      <>
-                        <p>
-                          A <b>subscription</b> (MaaSSubscription) defines which models should be
-                          available to certain groups on request, but it does not grant access to
-                          those models on its own.
-                        </p>
-                        <br />
-                        <p>
-                          An <b>authorization policy</b> (MaaSAuthPolicy) is a separate resource
-                          that authorizes specific groups to be able to access model endpoints
-                          through the API gateway.
-                        </p>
-                        <br />
-                        <p>
-                          Both resources are needed in order to consume model endpoints through the
-                          API gateway.
-                        </p>
-                      </>
-                    }
-                  >
-                    <Button variant="plain" aria-label="Auth policy help" style={{ padding: 0 }}>
-                      <OutlinedQuestionCircleIcon />
-                    </Button>
-                  </Popover>
-                </>
-              }
-              isChecked={createAuthPolicy}
-              onChange={(_event, checked) => setCreateAuthPolicy(checked)}
-            />
-          </FormGroup>
-        )}
+      {submitError && (
+        <Alert
+          variant="danger"
+          isInline
+          title={
+            isEditing && isSubscriptionConflictError(submitError)
+              ? 'Unable to save subscription'
+              : `Failed to ${isEditing ? 'update' : 'create'} subscription`
+          }
+          data-testid="subscription-submit-error"
+          actionLinks={
+            isEditing && isSubscriptionConflictError(submitError) ? (
+              <AlertActionLink onClick={() => window.location.reload()}>Refresh</AlertActionLink>
+            ) : undefined
+          }
+        >
+          {submitError}
+        </Alert>
+      )}
 
-        {showPolicyWarning && (
-          <Alert
-            variant="warning"
-            isInline
-            title="Authorization policies are not automatically updated"
-            data-testid="policy-change-warning"
-          >
-            If this subscription has associated authorization policies, you must manually update
-            them from the{' '}
-            <b>
-              <Link to={getSectionUrl('auth-policies')}>Authorization policies page</Link>
-            </b>{' '}
-            after saving your changes.
-          </Alert>
-        )}
-
-        {submitError && (
-          <Alert
-            variant="danger"
-            isInline
-            title={
-              isEditing && isSubscriptionConflictError(submitError)
-                ? 'Unable to save subscription'
-                : `Failed to ${isEditing ? 'update' : 'create'} subscription`
-            }
-            data-testid="subscription-submit-error"
-            actionLinks={
-              isEditing && isSubscriptionConflictError(submitError) ? (
-                <AlertActionLink onClick={() => window.location.reload()}>Refresh</AlertActionLink>
-              ) : undefined
-            }
-          >
-            {submitError}
-          </Alert>
-        )}
-
-        <ActionGroup>
-          <Button
-            variant="primary"
-            onClick={handleSubmit}
-            isDisabled={!canSubmit}
-            isLoading={isSubmitting}
-            data-testid={isEditing ? 'update-subscription-button' : 'create-subscription-button'}
-          >
-            {isEditing
+      <ActionGroup>
+        <Button
+          variant="primary"
+          onClick={handleSubmit}
+          isDisabled={!canSubmit}
+          isLoading={isSubmitting}
+          data-testid={isEditing ? 'update-subscription-button' : 'create-subscription-button'}
+        >
+          {primaryLabel ??
+            (isEditing
               ? isSubmitting
                 ? 'Saving...'
                 : 'Save'
               : isSubmitting
                 ? 'Creating...'
-                : 'Create subscription'}
-          </Button>
-          <Button
-            variant="link"
-            onClick={() => {
-              navigate(returnTo ?? getSectionUrl('subscriptions'));
-              fireFormTrackingEvent(
-                isEditing ? MaaSEvents.SUBSCRIPTION_UPDATED : MaaSEvents.SUBSCRIPTION_CREATED,
-                isEditing
-                  ? ({
-                      outcome: TrackingOutcome.cancel,
-                      editSource,
-                    } satisfies SubscriptionUpdatedCancelProperties)
-                  : ({
-                      outcome: TrackingOutcome.cancel,
-                      modelCount: models.length,
-                      modelCountWoLimit: modelRefsPayload.filter(
-                        (m) => m.tokenRateLimits.length === 0,
-                      ).length,
-                    } satisfies SubscriptionCreatedCancelProperties),
-              );
-            }}
-            isDisabled={isSubmitting}
-            data-testid="cancel-subscription-button"
-          >
-            Cancel
-          </Button>
-        </ActionGroup>
-      </Form>
-    </PageSection>
+                : 'Create subscription')}
+        </Button>
+        <Button
+          variant="link"
+          onClick={() => {
+            if (onStagedCancel) {
+              onStagedCancel();
+              return;
+            }
+            navigate(returnTo ?? getSectionUrl('subscriptions'));
+            fireFormTrackingEvent(
+              isEditing ? MaaSEvents.SUBSCRIPTION_UPDATED : MaaSEvents.SUBSCRIPTION_CREATED,
+              isEditing
+                ? ({
+                    outcome: TrackingOutcome.cancel,
+                    editSource,
+                  } satisfies SubscriptionUpdatedCancelProperties)
+                : ({
+                    outcome: TrackingOutcome.cancel,
+                    modelCount: models.length,
+                    modelCountWoLimit: modelRefsPayload.filter(
+                      (m) => m.tokenRateLimits.length === 0,
+                    ).length,
+                  } satisfies SubscriptionCreatedCancelProperties),
+            );
+          }}
+          isDisabled={isSubmitting}
+          data-testid="cancel-subscription-button"
+        >
+          Cancel
+        </Button>
+      </ActionGroup>
+    </Form>
   );
+  return isEmbedded ? form : <PageSection hasBodyWrapper={false}>{form}</PageSection>;
 };
 
 export default CreateSubscriptionForm;

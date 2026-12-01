@@ -5,7 +5,7 @@ import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { useGetPolicyInfo } from '~/app/hooks/useGetPolicyInfo';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
 import { EventTrackingEditSource } from '~/app/types/event-tracking';
-import { getBackUrl } from '~/app/utilities/maasGovernanceNavigation';
+import { getBackUrl, getPreSelectedGroupFromState } from '~/app/utilities/maasGovernanceNavigation';
 import PolicyForm from './policyForm/PolicyForm';
 
 const EditAuthPolicyPage: React.FC = () => {
@@ -14,6 +14,7 @@ const EditAuthPolicyPage: React.FC = () => {
   const base = getBackUrl(state, 'auth-policies');
   const returnTo = base;
   const [policyInfo, policyLoaded, policyError] = useGetPolicyInfo(authPolicyName);
+  const preSelectedGroup = getPreSelectedGroupFromState(state);
   const {
     groups,
     modelRefs,
@@ -60,6 +61,7 @@ const EditAuthPolicyPage: React.FC = () => {
           policies={policies}
           initialPolicy={policyInfo.policy}
           returnTo={returnTo}
+          preSelectedGroup={preSelectedGroup}
           editSource={editSource}
         />
       )}
